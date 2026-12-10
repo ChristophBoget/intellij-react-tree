@@ -3,7 +3,7 @@ plugins {
 }
 
 kotlin {
-  jvmToolchain(25)
+  jvmToolchain(21)
   compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21) }
 }
 
