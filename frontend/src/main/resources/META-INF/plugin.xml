@@ -1,0 +1,16 @@
+<idea-plugin>
+  <id>dev.intellijreacttree.componentgraph</id>
+  <name>React Component Graph</name>
+  <vendor email="maintainers@example.invalid">IntelliJ React Tree contributors</vendor>
+  <description><![CDATA[Static, IDE-resolved React component relationship explorer.]]></description>
+  <depends>com.intellij.modules.platform</depends>
+  <depends>JavaScript</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <toolWindow id="React Component Graph" anchor="right" factoryClass="dev.intellijreacttree.frontend.ReactGraphToolWindowFactory" />
+  </extensions>
+  <actions>
+    <action id="dev.intellijreacttree.ShowGraph" class="dev.intellijreacttree.frontend.ShowReactComponentGraphAction" text="Show React Component Graph">
+      <add-to-group group-id="EditorPopupMenu" anchor="last" />
+    </action>
+  </actions>
+</idea-plugin>

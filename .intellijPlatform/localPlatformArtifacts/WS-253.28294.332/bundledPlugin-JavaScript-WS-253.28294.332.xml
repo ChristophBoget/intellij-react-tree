@@ -1,0 +1,22 @@
+<ivy-module version="2.0">
+  <info organisation="bundledPlugin" module="JavaScript" revision="WS-253.28294.332"/>
+  <configurations>
+    <conf name="default" visibility="public"/>
+  </configurations>
+  <publications>
+    <artifact name="completion-ranking-typescript" ext="jar" conf="default" url="plugins/javascript-plugin/lib"/>
+    <artifact name="javascript-plugin" ext="jar" conf="default" url="plugins/javascript-plugin/lib"/>
+    <artifact name="javascript-plugin-frontend" ext="jar" conf="default" url="plugins/javascript-plugin/lib"/>
+    <artifact name="completion-ranking-js" ext="jar" conf="default" url="plugins/javascript-plugin/lib"/>
+    <artifact name="semver4j" ext="jar" conf="default" url="plugins/javascript-plugin/lib"/>
+    <artifact name="intellij.javascript.frontend" ext="jar" conf="default" url="plugins/javascript-plugin/lib/modules"/>
+  </publications>
+  <dependencies>
+    <dependency org="bundledPlugin" name="com.intellij.modules.json" rev="WS-253.28294.332"/>
+    <dependency org="bundledPlugin" name="com.intellij.css" rev="WS-253.28294.332"/>
+    <dependency org="bundledModule" name="intellij.xml.langInjection" rev="WS-253.28294.332"/>
+    <dependency org="bundledModule" name="intellij.css.common" rev="WS-253.28294.332"/>
+    <dependency org="bundledModule" name="intellij.css.backend" rev="WS-253.28294.332"/>
+    <dependency org="bundledModule" name="intellij.css.common.psi" rev="WS-253.28294.332"/>
+  </dependencies>
+</ivy-module>
