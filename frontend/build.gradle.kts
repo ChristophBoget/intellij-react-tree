@@ -1,3 +1,5 @@
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+
 plugins {
   kotlin("jvm")
   id("org.jetbrains.intellij.platform")
@@ -39,8 +41,11 @@ dependencies {
     bundledPlugin("JavaScript")
     pluginVerifier()
     zipSigner()
+    testFramework(TestFrameworkType.Platform)
   }
   testImplementation(kotlin("test"))
+  testImplementation("junit:junit:4.13.2")
+  testImplementation("org.opentest4j:opentest4j:1.3.0")
 }
 
 intellijPlatform {

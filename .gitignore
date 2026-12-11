@@ -4,3 +4,5 @@
 *.iml
 .intellijPlatform/
 .kotlin/
+# Test fixture that stands in for an installed npm package.
+!/frontend/src/test/testData/**/node_modules/

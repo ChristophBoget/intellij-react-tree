@@ -9,7 +9,10 @@ import com.intellij.ui.content.ContentFactory
 class ReactGraphToolWindowFactory : ToolWindowFactory, DumbAware {
   override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
     val panel = ReactGraphPanel(project)
-    toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(panel, "Graph", false))
+    val content = ContentFactory.getInstance().createContent(panel, "Graph", false)
+    content.setDisposer(panel)
+    toolWindow.contentManager.addContent(content)
+    panel.refresh(null)
   }
 
   override fun shouldBeAvailable(project: Project) = true

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3
+
+- Resolve React components through the IDE's JavaScript/TypeScript analysis instead of a text scan: default, named, aliased and namespace imports, and `memo`/`forwardRef` wrappers.
+- Show the component at the caret as a nested tree of what it renders and what renders it, honoring the Direction and Depth controls.
+- Mark cycles, library components and unresolved tags; double-click or Enter navigates to the usage.
+- Follow the caret and the selected editor; analysis runs in the background after indexing.
+- Fix ancestor traversal, which followed the wrong end of each edge.
+
 ## 0.1.2
 
 - Support IntelliJ Platform build 262 (2026.2) and newer, with no upper build limit.

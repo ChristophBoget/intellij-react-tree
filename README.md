@@ -2,7 +2,7 @@
 
 React Component Graph is a static React relationship explorer for WebStorm and IntelliJ IDEA Ultimate with JavaScript support enabled. It models a graph rather than a tree: a component may be rendered by many parents, and cycles are represented without recursive expansion.
 
-This first release provides the plugin skeleton, versioned graph protocol, bounded traversal core, and an accessible native tool window. The view intentionally labels JSX candidates until the JavaScript PSI resolver supplies a resolved relationship; it never represents a runtime-perfect React mount tree.
+It uses the IDE's own JavaScript/TypeScript code analysis to resolve each JSX tag to its component declaration, following default, named, aliased and namespace imports and `memo`/`forwardRef` wrappers. It shows what the component at the caret renders and what renders it, as a nested tree. It is static analysis, not a runtime-perfect React mount tree.
 
 ## Compatibility
 
@@ -42,7 +42,12 @@ The ZIP is written beneath `frontend/build/distributions/`. In the IDE, select *
 
 ## Usage
 
-Open a JS/TS/JSX/TSX file, put the caret in the source, then choose **Show React Component Graph** from the editor menu. The tool window offers direction, depth, filtering, refresh, and a keyboard-accessible relationship list.
+Open a JS/TS/JSX/TSX file, put the caret inside a React component, then choose **Show React Component Graph** from the editor's context menu. The tool window follows the caret and shows:
+
+- **Renders**: the components this one renders, nested to the chosen **Depth** (what they render, and so on).
+- **Rendered by**: the components that render this one, nested upward the same way.
+
+Use **Direction** to show either group or both, and the filter box to narrow by name. Double-click a row, or select it and press Enter, to jump to that usage in the source. Rows are marked when the component is part of a cycle (`↻ … (cycle)`), comes from a library (`(library)`), or cannot be resolved (`(unresolved)`). An aliased import shows as `Alias → Component`. Analysis waits for indexing to finish.
 
 ## Remote Development
 
