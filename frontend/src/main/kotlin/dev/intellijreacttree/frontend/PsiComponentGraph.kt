@@ -7,10 +7,13 @@ import com.intellij.lang.ecmascript6.psi.ES6ImportedBinding
 import com.intellij.lang.ecmascript6.psi.JSExportAssignment
 import com.intellij.lang.ecmascript6.resolve.ES6PsiUtil
 import com.intellij.lang.javascript.psi.JSCallExpression
+import com.intellij.lang.javascript.psi.JSDestructuringObject
+import com.intellij.lang.javascript.psi.JSDestructuringParameter
 import com.intellij.lang.javascript.psi.JSExpression
 import com.intellij.lang.javascript.psi.JSFunction
 import com.intellij.lang.javascript.psi.JSFunctionExpression
 import com.intellij.lang.javascript.psi.JSParenthesizedExpression
+import com.intellij.lang.javascript.psi.JSType
 import com.intellij.lang.javascript.psi.JSVariable
 import com.intellij.lang.javascript.psi.ecmal4.JSClass
 import com.intellij.openapi.project.Project
@@ -33,6 +36,11 @@ import dev.intellijreacttree.shared.*
  * declaration for unaliased named imports and dotted tags, to an ES6ImportedBinding for default imports, to an
  * ES6ImportSpecifierAlias for aliased imports, and to the tag itself when nothing matches. ReferencesSearch on a
  * declaration already follows imports and returns the JSX tags that render it.
+ *
+ * Declared props path (proved by PsiComponentGraphTest.testDeclaredProps on WebStorm 262): a destructured first
+ * parameter's JSDestructuringObject properties; else the first parameter's getJSType().asRecordType() properties,
+ * which resolves interfaces, object type aliases and intersections; for classes, the same on the first type argument
+ * of the extends clause.
  */
 class PsiComponentGraph(private val project: Project) {
   private val declarations = HashMap<ComponentId, PsiNamedElement>()
@@ -47,7 +55,8 @@ class PsiComponentGraph(private val project: Project) {
   fun nodeOf(id: ComponentId): GraphNode? {
     val declaration = declarations[id] ?: return null
     val classification = if (declaration is JSClass) ComponentClassification.CLASS else ComponentClassification.FUNCTION
-    return GraphNode(id, id.symbolName, SourceLocation(id.fileUrl, id.declarationOffset, id.declarationOffset + id.symbolName.length), classification)
+    val location = SourceLocation(id.fileUrl, id.declarationOffset, id.declarationOffset + id.symbolName.length)
+    return GraphNode(id, id.symbolName, location, classification, propNames = declaredProps(declaration))
   }
 
   fun directEdges(id: ComponentId, direction: GraphDirection): List<ComponentEdge> {
@@ -133,6 +142,24 @@ class PsiComponentGraph(private val project: Project) {
   private companion object {
     const val MAX_ALIAS_HOPS = 8
 
+    fun declaredProps(declaration: PsiNamedElement): List<String> = when (declaration) {
+      is JSClass -> declaration.extendsList?.members?.firstOrNull()?.typeArgumentsAsTypes?.firstOrNull()?.let(::memberNames).orEmpty()
+      is JSFunction -> parameterProps(declaration)
+      is JSVariable -> componentFunction(declaration.initializer)?.let(::parameterProps).orEmpty()
+      else -> emptyList()
+    }
+
+    /** `{ a, b: renamed, ...rest }` yields a and b; otherwise the members of the first parameter's type. */
+    fun parameterProps(function: JSFunction): List<String> {
+      val props = function.parameters.firstOrNull() ?: return emptyList()
+      val destructured = ((props as? JSDestructuringParameter)?.target as? JSDestructuringObject)?.properties
+        ?.filterNot { it.isRest }?.mapNotNull { it.name }
+      if (!destructured.isNullOrEmpty()) return destructured
+      return props.jsType?.let(::memberNames).orEmpty()
+    }
+
+    fun memberNames(type: JSType): List<String> = type.asRecordType().properties.map { it.memberName }
+
     fun isComponentTag(tag: XmlTag) = tag.name.firstOrNull()?.isUpperCase() == true || '.' in tag.name
 
     /** A capitalized function declaration, class, or variable initialized with a function (possibly wrapped). */
@@ -141,17 +168,17 @@ class PsiComponentGraph(private val project: Project) {
       return when (element) {
         is JSFunctionExpression -> false
         is JSFunction, is JSClass -> true
-        is JSVariable -> isComponentInitializer(element.initializer)
+        is JSVariable -> componentFunction(element.initializer) != null
         else -> false
       }
     }
 
-    /** `() => …`, `function () {…}`, and wrappers such as `memo(…)`, `React.memo(…)`, `forwardRef(…)`. */
-    fun isComponentInitializer(expression: JSExpression?): Boolean = when (expression) {
-      is JSFunctionExpression -> true
-      is JSParenthesizedExpression -> isComponentInitializer(expression.innerExpression)
-      is JSCallExpression -> expression.argumentList?.arguments?.firstOrNull().let(::isComponentInitializer)
-      else -> false
+    /** The function in `() => …`, `function () {…}`, or wrappers such as `memo(…)`, `React.memo(…)`, `forwardRef(…)`. */
+    fun componentFunction(expression: JSExpression?): JSFunction? = when (expression) {
+      is JSFunctionExpression -> expression
+      is JSParenthesizedExpression -> componentFunction(expression.innerExpression)
+      is JSCallExpression -> componentFunction(expression.argumentList?.arguments?.firstOrNull())
+      else -> null
     }
   }
 }

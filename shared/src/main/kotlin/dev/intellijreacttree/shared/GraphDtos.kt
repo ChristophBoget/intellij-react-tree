@@ -8,13 +8,16 @@ import kotlinx.serialization.Serializable
 @Serializable enum class ResolutionStatus { RESOLVED, UNRESOLVED, DYNAMIC, EXTERNAL }
 @Serializable enum class GraphDirection { ANCESTORS, DESCENDANTS, BOTH }
 @Serializable enum class GraphResultState { COMPLETE, PARTIAL, INDEXING, CANCELED, UNSUPPORTED_FOCUS, UNRESOLVED_REFERENCE, ANALYSIS_FAILURE }
+/** A component. [propNames] are the props it declares (accepts); compare [ComponentEdge.propNames]. */
 @Serializable data class GraphNode(
   val id: ComponentId,
   val displayName: String,
   val declaration: SourceLocation,
   val classification: ComponentClassification = ComponentClassification.UNKNOWN,
   val status: ResolutionStatus = ResolutionStatus.RESOLVED,
+  val propNames: List<String> = emptyList(),
 )
+/** One JSX occurrence of a child inside a parent. [propNames] are the props passed at this usage. */
 @Serializable data class ComponentEdge(
   val occurrenceId: String,
   val parentId: ComponentId,

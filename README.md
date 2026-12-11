@@ -42,12 +42,12 @@ The ZIP is written beneath `frontend/build/distributions/`. In the IDE, select *
 
 ## Usage
 
-Open a JS/TS/JSX/TSX file, put the caret inside a React component, then choose **Show React Component Graph** from the editor's context menu. The tool window follows the caret and shows:
+Open a JS/TS/JSX/TSX file, put the caret inside a React component, then choose **Show React Component Graph** from the editor's context menu. The tool window follows the caret and has two tabs showing the same result:
 
-- **Renders**: the components this one renders, nested to the chosen **Depth** (what they render, and so on).
-- **Rendered by**: the components that render this one, nested upward the same way.
+- **Graph** (default): boxes and arrows. The component at the caret is highlighted; components that render it are drawn above it, and components it renders below, to the chosen **Depth**. Each component appears once, even when it is rendered from several places. Each box lists the props the component **declares** (from destructured parameters or its TypeScript props type); each arrow is labeled with the props **passed** at that usage (`×2` when it is used more than once). Cycles are drawn as dashed arrows looping back; library components are gray and unresolved tags red, both with dashed borders. Click a box to open the component's declaration, or an arrow's label to open the line where it is rendered. Hover for details. Ctrl/Cmd + mouse wheel zooms, dragging pans, and **Fit** (or Ctrl/Cmd + 0) fits the graph to the window. Arrow keys move between boxes and Enter opens the selected one.
+- **Tree**: the same relationships as a nested, keyboard-friendly tree, with **Renders** and **Rendered by** groups. Double-click a row, or press Enter, to open the component's declaration; right-click for **Go to Declaration** and **Go to Usage**.
 
-Use **Direction** to show either group or both, and the filter box to narrow by name. Double-click a row, or select it and press Enter, to jump to that usage in the source. Rows are marked when the component is part of a cycle (`↻ … (cycle)`), comes from a library (`(library)`), or cannot be resolved (`(unresolved)`). An aliased import shows as `Alias → Component`. Analysis waits for indexing to finish.
+Use **Direction** to show what the component renders, what renders it, or both. The filter box narrows the tree and highlights matching boxes in the graph. An aliased import shows as `Alias → Component` in the tree. Analysis waits for indexing to finish.
 
 ## Remote Development
 

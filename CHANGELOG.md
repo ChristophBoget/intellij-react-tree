@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.4
+
+- Add a **Graph** tab (now the default) that draws the component at the caret and its relationships as boxes and arrows, with native rendering that works in Remote Development. The nested tree moves to a **Tree** tab.
+- Show each component's declared props in its box (destructured parameters, TypeScript props types, `memo`/`forwardRef` wrappers, class components), and the props passed at each usage on its arrow.
+- Link both views to source: open a component's declaration or the line where it is rendered. The tree gains a right-click menu with **Go to Declaration** and **Go to Usage**.
+- Zoom, pan, fit-to-window, tooltips and keyboard navigation in the graph; the filter highlights matching boxes.
+- Keep the graph in place after opening source from the panel.
+- Remove the unused embedded-browser placeholder.
+
 ## 0.1.3
 
 - Resolve React components through the IDE's JavaScript/TypeScript analysis instead of a text scan: default, named, aliased and namespace imports, and `memo`/`forwardRef` wrappers.

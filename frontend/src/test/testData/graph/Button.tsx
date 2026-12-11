@@ -1,10 +1,10 @@
 import { Icon } from "./Icon";
 
-export function Button(props: { label: string; onClick?: () => void }) {
+export function Button({ label, onClick }: { label: string; onClick?: () => void }) {
   return (
-    <button onClick={props.onClick}>
+    <button onClick={onClick}>
       <Icon glyph="star" />
-      {props.label}
+      {label}
     </button>
   );
 }

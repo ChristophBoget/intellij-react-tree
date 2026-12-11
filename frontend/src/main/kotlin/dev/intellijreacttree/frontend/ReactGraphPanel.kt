@@ -13,14 +13,17 @@ import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.JBPopupMenu
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.ui.ColoredTreeCellRenderer
 import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.DoubleClickListener
+import com.intellij.ui.PopupHandler
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBTabbedPane
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.concurrency.AppExecutorUtil
@@ -28,12 +31,15 @@ import dev.intellijreacttree.shared.ComponentId
 import dev.intellijreacttree.shared.GraphDirection
 import dev.intellijreacttree.shared.GraphResultState
 import dev.intellijreacttree.shared.GraphSnapshot
+import dev.intellijreacttree.shared.SourceLocation
+import java.awt.Component
 import java.awt.BorderLayout
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
 import javax.swing.JButton
 import javax.swing.JComboBox
+import javax.swing.JMenuItem
 import javax.swing.JPanel
 import javax.swing.JSpinner
 import javax.swing.JTree
@@ -42,7 +48,10 @@ import javax.swing.event.DocumentEvent
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 
-/** Tool window content: resolves the component at the caret off the EDT and shows what it renders and what renders it. */
+/**
+ * Tool window content: resolves the component at the caret off the EDT and shows what it renders and what renders it,
+ * as a graph and as a tree. Both tabs draw the same snapshot.
+ */
 class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Disposable {
   private enum class DirectionChoice(val label: String, val direction: GraphDirection) {
     BOTH("Both", GraphDirection.BOTH), RENDERS("Renders", GraphDirection.DESCENDANTS), RENDERED_BY("Rendered by", GraphDirection.ANCESTORS);
@@ -54,31 +63,56 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
   private val depth = JSpinner(SpinnerNumberModel(3, 1, 20, 1))
   private val search = JBTextField().apply { emptyText.text = "Filter components" }
   private val tree = Tree(DefaultTreeModel(DefaultMutableTreeNode())).apply { isRootVisible = true; cellRenderer = Renderer() }
+  private val canvas = GraphCanvas(::navigate)
 
   /** Last rendered result, kept so the filter can re-lay it out without re-running PSI analysis. */
   private var shown: Pair<GraphSnapshot, Pair<GraphDirection, Int>>? = null
   @Volatile private var shownFocus: ComponentId? = null
+  /** Where the panel last put the caret; while it stays there, caret and editor events keep the current graph. */
+  private var navigatedTo: SourceLocation? = null
 
   init {
     val controls = JPanel().apply {
       add(JBLabel("Direction:")); add(direction); add(JBLabel("Depth:")); add(depth); add(search)
       add(JButton("Refresh").apply { addActionListener { refresh(null) } })
+      add(JButton("Fit").apply { toolTipText = "Fit the graph to the view"; addActionListener { canvas.fit() } })
     }
-    add(controls, BorderLayout.NORTH); add(JBScrollPane(tree), BorderLayout.CENTER); add(status, BorderLayout.SOUTH)
+    val tabs = JBTabbedPane().apply {
+      addTab("Graph", JBScrollPane(canvas))
+      addTab("Tree", JBScrollPane(tree))
+      selectedIndex = 0
+    }
+    add(controls, BorderLayout.NORTH); add(tabs, BorderLayout.CENTER); add(status, BorderLayout.SOUTH)
     direction.addActionListener { refresh(null) }
     depth.addChangeListener { refresh(null) }
-    search.document.addDocumentListener(object : DocumentAdapter() { override fun textChanged(e: DocumentEvent) = render() })
+    search.document.addDocumentListener(object : DocumentAdapter() {
+      override fun textChanged(e: DocumentEvent) { renderTree(); canvas.highlight(search.text.trim()) }
+    })
     object : DoubleClickListener() {
-      override fun onDoubleClick(event: MouseEvent): Boolean = navigateToSelection()
+      override fun onDoubleClick(event: MouseEvent): Boolean = navigate(selectedRow()?.primaryTarget)
     }.installOn(tree)
     tree.addKeyListener(object : KeyAdapter() {
-      override fun keyPressed(e: KeyEvent) { if (e.keyCode == KeyEvent.VK_ENTER && navigateToSelection()) e.consume() }
+      override fun keyPressed(e: KeyEvent) { if (e.keyCode == KeyEvent.VK_ENTER && navigate(selectedRow()?.primaryTarget)) e.consume() }
+    })
+    tree.addMouseListener(object : PopupHandler() {
+      override fun invokePopup(component: Component, x: Int, y: Int) {
+        tree.getPathForLocation(x, y)?.let(tree::setSelectionPath)
+        val row = selectedRow() ?: return
+        JBPopupMenu().apply {
+          add(JMenuItem("Go to Declaration").apply { isEnabled = row.declaration != null; addActionListener { navigate(row.declaration) } })
+          add(JMenuItem("Go to Usage").apply { isEnabled = row.usage != null; addActionListener { navigate(row.usage) } })
+        }.show(component, x, y)
+      }
     })
     EditorFactory.getInstance().eventMulticaster.addCaretListener(object : CaretListener {
-      override fun caretPositionChanged(event: CaretEvent) { if (event.editor.project == project) refresh(event.editor, onlyIfFocusMoved = true) }
+      override fun caretPositionChanged(event: CaretEvent) {
+        if (event.editor.project == project && !atNavigationTarget(event.editor)) refresh(event.editor, onlyIfFocusMoved = true)
+      }
     }, this)
     project.messageBus.connect(this).subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, object : FileEditorManagerListener {
-      override fun selectionChanged(event: FileEditorManagerEvent) = refresh(null)
+      override fun selectionChanged(event: FileEditorManagerEvent) {
+        if (!atNavigationTarget(FileEditorManager.getInstance(project).selectedTextEditor)) refresh(null)
+      }
     })
   }
 
@@ -107,17 +141,20 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
   private fun show(snapshot: GraphSnapshot, query: Pair<GraphDirection, Int>) {
     shown = snapshot to query
     shownFocus = snapshot.focus
-    render()
+    canvas.emptyText = if (snapshot.focus == null) "Place the caret inside a React component." else "Nothing to draw."
+    canvas.show(snapshot, query.first, query.second)
+    canvas.highlight(search.text.trim())
+    renderTree()
+    showStatus(statusText(snapshot))
   }
 
-  private fun render() {
+  private fun renderTree() {
     val (snapshot, query) = shown ?: return
     val outline = graphOutline(snapshot, query.first, query.second)?.let { filtered(it, search.text.trim()) ?: it.copy(children = emptyList()) }
     val root = outline?.let(::toTreeNode) ?: DefaultMutableTreeNode("No React component at the caret")
     tree.model = DefaultTreeModel(root)
     var row = 0
     while (row < tree.rowCount) tree.expandRow(row++)
-    showStatus(statusText(snapshot))
   }
 
   private fun filtered(row: OutlineRow, filter: String): OutlineRow? {
@@ -139,10 +176,17 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
 
   private fun showStatus(text: String) { status.text = text }
 
-  private fun navigateToSelection(): Boolean {
-    val row = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? OutlineRow ?: return false
-    val target = row.target ?: return false
+  private fun selectedRow() = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? OutlineRow
+
+  private fun atNavigationTarget(editor: Editor?): Boolean {
+    val target = navigatedTo ?: return false
+    return editor != null && editor.virtualFile?.url == target.fileUrl && editor.caretModel.offset == target.startOffset
+  }
+
+  private fun navigate(target: SourceLocation?): Boolean {
+    if (target == null) return false
     val file = VirtualFileManager.getInstance().findFileByUrl(target.fileUrl) ?: return false
+    navigatedTo = target
     OpenFileDescriptor(project, file, target.startOffset).navigate(true)
     return true
   }
