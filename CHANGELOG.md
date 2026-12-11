@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
 - Support IntelliJ Platform build 262 (2026.2) and newer, with no upper build limit.
 - Build with IntelliJ Platform Gradle Plugin 2.20.1.
@@ -11,6 +11,7 @@
 - Fix `verify-local-archive.sh` rejecting every archive.
 - Fix `install-remote-plugin.sh` rejecting valid archives, and installing into a `plugins` subfolder the IDE ignores on Linux.
 - Remote development docs: install on the backend only; correct the Linux plugins directory.
+- Publish prebuilt ZIPs (with a `.sha256` file) to GitHub Releases automatically when a `v<version>` tag is pushed.
 
 ## 0.1.1
 

@@ -1,7 +1,7 @@
 # Remote installation
 
-1. Build the ZIP locally with `./scripts/package-local.sh`.
-2. Record `sha256sum frontend/build/distributions/*.zip` and transfer that archive through the approved organization mechanism.
+1. Download the ZIP and its `.sha256` file from a GitHub Release (or build it locally with `./scripts/package-local.sh`).
+2. Check the checksum (`sha256sum -c frontend-<version>.zip.sha256`, or record `sha256sum` of a local build) and get the archive onto the server, by downloading it there directly or through the approved organization mechanism.
 3. On the remote host, install the ZIP into the backend's plugins directory with `scripts/install-remote-plugin.sh` (see the README for finding that directory; on Linux it is `~/.local/share/JetBrains/<product><version>` itself, with no `plugins` subfolder), then restart the backend.
 4. Reconnect. The local JetBrains Client does not need its own copy: this plugin runs only on the backend, which streams its UI to the client.
 5. Open a representative React project and verify that **React Component Graph** appears, an editor action opens it, and it analyzes remote files.

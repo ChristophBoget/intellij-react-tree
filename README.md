@@ -11,6 +11,16 @@ This first release provides the plugin skeleton, versioned graph protocol, bound
 - JDK 21+ to build. The Gradle Wrapper downloads Gradle automatically; bytecode targets the IDE's JDK 21 baseline.
 - IntelliJ Community is not supported.
 
+## Download
+
+Prebuilt ZIPs are attached to each [GitHub Release](https://github.com/ChristophBoget/intellij-react-tree/releases), with a `.sha256` checksum file. You don't need to build anything to install one:
+
+```bash
+gh release download --repo ChristophBoget/intellij-react-tree --pattern 'frontend-*.zip*'
+```
+
+(or download it from the Releases page in a browser). Then install it as described below. Build it yourself only if you are changing the plugin or need an unreleased version.
+
 ## Build and install
 
 Build the archive on a developer workstation/JetBrains Client or in CI — **not on the Remote Development backend server**. The backend needs only the finished ZIP. This avoids downloading a full IDE distribution and keeps build caches off the server.
@@ -42,33 +52,29 @@ The backend IDE must be build 262 (2026.2) or newer, with the JavaScript plugin 
 
 ### Remote-server installation
 
-Do not run the **Build and install** commands on the remote backend. Copy the already-built ZIP from the developer workstation or CI artifact store to this server.
+Do not run the **Build and install** commands on the remote backend.
 
-1. On the workstation, build the ZIP and record its checksum:
+1. Get the ZIP onto the server. Either:
 
-   ```bash
-   PLATFORM_PATH="/path/to/IntelliJ IDEA Ultimate" ./scripts/package-local.sh
-   sha256sum frontend/build/distributions/frontend-*.zip
-   ```
+   - download it from a [GitHub Release](https://github.com/ChristophBoget/intellij-react-tree/releases) directly on the server (see **Download** above) and check it with `sha256sum -c frontend-<version>.zip.sha256`, or
+   - build it on a workstation (`PLATFORM_PATH="/path/to/IntelliJ IDEA Ultimate" ./scripts/package-local.sh`), record `sha256sum frontend/build/distributions/frontend-*.zip`, copy it to the server with your organization's approved transfer mechanism, and check the checksum there.
 
-   Omitting `PLATFORM_PATH` works but downloads a full WebStorm distribution.
-
-2. Copy the exact ZIP to the remote host with your organization's approved transfer mechanism, and check that its `sha256sum` matches. Do not unpack it yet if you plan to use the installer.
-3. Find the backend's plugins directory, then stop the backend (or close all Gateway sessions using it):
+   Do not unpack it yet if you plan to use the installer.
+2. Find the backend's plugins directory, then stop the backend (or close all Gateway sessions using it):
 
    - In a connected remote project, open **Help | Diagnostic Tools | Special Files and Folders** and copy the **Plugins** path. Make sure it is a path on the server, not on your workstation.
    - Otherwise, on Linux the default is `~/.local/share/JetBrains/<product><version>` (for example `~/.local/share/JetBrains/WebStorm2026.2`). On Linux that folder **is** the plugins directory; there is no `plugins` subfolder. JetBrains' remote-development page spells the backend location `~/.local/shared/JetBrains/<product><version>`; check which of the two exists on your server.
    - `idea.plugins.path` (or a product-specific custom properties file) can override the default, so prefer the path from the diagnostic dialog when it disagrees.
 
-4. On the remote server, run the interactive installer. It lists the usual directories, asks you to select one or enter the path from step 3, shows where it will extract, and requires a `yes` confirmation:
+3. On the remote server, run the interactive installer. It lists the usual directories, asks you to select one or enter the path from step 2, shows where it will extract, and requires a `yes` confirmation:
 
    ```bash
    ./scripts/install-remote-plugin.sh /path/to/frontend-<version>.zip
    ```
 
    The ZIP is extracted as `<plugins-directory>/frontend/`; keep this folder structure (`frontend/lib/...`). Do not copy the ZIP itself into the plugins directory and do not extract only its JARs.
-5. Start the backend and reconnect.
-6. Check that **React Component Graph** is enabled in **Settings | Plugins** (installed on the host), then open a React project and invoke **Show React Component Graph** from the editor's context menu. If it is unavailable, inspect the backend log (`idea.log`) and re-check that the selected directory is the backend's actual plugins path.
+4. Start the backend and reconnect.
+5. Check that **React Component Graph** is enabled in **Settings | Plugins** (installed on the host), then open a React project and invoke **Show React Component Graph** from the editor's context menu. If it is unavailable, inspect the backend log (`idea.log`) and re-check that the selected directory is the backend's actual plugins path.
 
 The installer is intentionally interactive: a server may use a custom `idea.plugins.path`, a shared home directory, containers, or an administrator-managed IDE, and it cannot safely infer those choices. It never selects a directory silently; pass `--target /exact/plugins/path` only after getting that path from the backend's diagnostic dialog or administrator.
 
@@ -81,3 +87,15 @@ An edge means a statically discovered, IDE-resolved JSX usage—not a runtime mo
 ## Development
 
 `./gradlew :frontend:runIde` starts an isolated IDE. `./gradlew test` runs the protocol and traversal tests. Before handing off an archive, run `./scripts/verify-local-archive.sh`, record its SHA-256, plugin version, and advertised build range.
+
+### Releasing
+
+1. Set `pluginVersion` in `gradle.properties` (for example `0.1.3`) and add a matching `## 0.1.3` section to `CHANGELOG.md`. Commit and push.
+2. Tag that commit and push the tag:
+
+   ```bash
+   git tag v0.1.3
+   git push origin v0.1.3
+   ```
+
+The **Release** workflow then builds, tests and verifies the plugin, and publishes a GitHub Release with the ZIP, its `.sha256` file, and that version's changelog section as the notes. It refuses to publish if the tag does not match `pluginVersion` or the changelog has no section for that version. If it fails, fix the problem, delete the tag (`git push --delete origin v0.1.3 && git tag -d v0.1.3`), and tag again.

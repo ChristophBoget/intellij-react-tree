@@ -5,9 +5,9 @@ cd "$root"
 gradle_args=()
 if [[ -n "${PLATFORM_PATH:-}" ]]; then gradle_args+=("-PplatformPath=$PLATFORM_PATH"); fi
 ./gradlew "${gradle_args[@]}" :frontend:verifyLocalArchive
-archive="$(find frontend/build/distributions -maxdepth 1 -type f -name '*.zip' -print -quit)"
-test -n "$archive"
-test -s "$archive"
+version="$(sed -n 's/^pluginVersion=//p' gradle.properties)"
+archive="frontend/build/distributions/frontend-$version.zip"
+test -s "$archive" || { echo "Missing or empty archive: $archive" >&2; exit 1; }
 entries="$(unzip -Z1 "$archive")"
 grep -Eq '/lib/.*\.jar$' <<<"$entries"
 if grep -E '/(test|build)/' <<<"$entries" >/dev/null; then
