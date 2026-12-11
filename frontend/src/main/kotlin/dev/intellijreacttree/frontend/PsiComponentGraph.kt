@@ -12,6 +12,7 @@ import com.intellij.lang.javascript.psi.JSDestructuringParameter
 import com.intellij.lang.javascript.psi.JSExpression
 import com.intellij.lang.javascript.psi.JSFunction
 import com.intellij.lang.javascript.psi.JSFunctionExpression
+import com.intellij.lang.javascript.psi.JSParameter
 import com.intellij.lang.javascript.psi.JSParenthesizedExpression
 import com.intellij.lang.javascript.psi.JSType
 import com.intellij.lang.javascript.psi.JSVariable
@@ -93,7 +94,7 @@ class PsiComponentGraph(private val project: Project) {
 
   private fun classify(tag: XmlTag): Pair<ResolutionStatus, PsiNamedElement?> {
     val target = tag.references.firstOrNull()?.resolve()
-    if (target == null || PsiTreeUtil.isAncestor(tag, target, false)) return ResolutionStatus.UNRESOLVED to null
+    if (target == null || PsiTreeUtil.isAncestor(tag, target, false)) return classifyUnresolvedMember(tag)
     var current: PsiElement = target
     var hops = 0
     while (hops++ < MAX_ALIAS_HOPS) {
@@ -112,11 +113,28 @@ class PsiComponentGraph(private val project: Project) {
     return ResolutionStatus.UNRESOLVED to null
   }
 
+  /**
+   * `<Ns.Member />` whose member does not resolve: a member of a package's namespace import, or a context's Provider
+   * or Consumer, is a library component; anything else stays unresolved.
+   */
+  private fun classifyUnresolvedMember(tag: XmlTag): Pair<ResolutionStatus, PsiNamedElement?> {
+    val dot = tag.name.lastIndexOf('.')
+    if (dot < 0) return ResolutionStatus.UNRESOLVED to null
+    if (tag.name.substring(dot + 1) in CONTEXT_MEMBERS) return ResolutionStatus.EXTERNAL to null
+    val qualifier = tag.references.firstOrNull { it.rangeInElement.startOffset == 1 && it.rangeInElement.endOffset == 1 + dot }?.resolve()
+    return (if (qualifier != null && importsPackage(qualifier)) ResolutionStatus.EXTERNAL else ResolutionStatus.UNRESOLVED) to null
+  }
+
+  /**
+   * Library code is EXTERNAL; a component or an alias of one is RESOLVED; anything else a tag can name (a parameter,
+   * a destructured prop, a variable holding a choice of components) is DYNAMIC.
+   */
   private fun classifyDeclaration(element: PsiElement): Pair<ResolutionStatus, PsiNamedElement?> {
     val file = element.containingFile?.virtualFile
-    if (file == null || !projectScope.contains(file)) return ResolutionStatus.EXTERNAL to null
+    if (file == null || !projectScope.contains(file) || "/node_modules/" in file.path) return ResolutionStatus.EXTERNAL to null
     val component = element as? PsiNamedElement
-    return if (component != null && isComponentDeclaration(component)) ResolutionStatus.RESOLVED to component else ResolutionStatus.DYNAMIC to null
+    return if (component != null && (isComponentDeclaration(component) || isComponentAlias(component))) ResolutionStatus.RESOLVED to component
+    else ResolutionStatus.DYNAMIC to null
   }
 
   /** An import whose module specifier names a package rather than a relative or absolute path. */
@@ -141,6 +159,7 @@ class PsiComponentGraph(private val project: Project) {
 
   private companion object {
     const val MAX_ALIAS_HOPS = 8
+    val CONTEXT_MEMBERS = setOf("Provider", "Consumer")
 
     fun declaredProps(declaration: PsiNamedElement): List<String> = when (declaration) {
       is JSClass -> declaration.extendsList?.members?.firstOrNull()?.typeArgumentsAsTypes?.firstOrNull()?.let(::memberNames).orEmpty()
@@ -172,6 +191,14 @@ class PsiComponentGraph(private val project: Project) {
         else -> false
       }
     }
+
+    /**
+     * A capitalized variable set to another component or to a call that makes one: `const SelectGroup = Select.Group`,
+     * `const Title = styled(Heading)`. A parameter, a destructured prop, or a conditional choice is not.
+     */
+    fun isComponentAlias(element: PsiNamedElement): Boolean =
+      element is JSVariable && element !is JSParameter && element.name?.firstOrNull()?.isUpperCase() == true &&
+        element.initializer.let { it is PsiReference || it is JSCallExpression }
 
     /** The function in `() => …`, `function () {…}`, or wrappers such as `memo(…)`, `React.memo(…)`, `forwardRef(…)`. */
     fun componentFunction(expression: JSExpression?): JSFunction? = when (expression) {

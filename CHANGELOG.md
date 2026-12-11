@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.6
+
+- Add a **Back** button that returns to the previously shown component, in the graph and the editor.
+- Add a **Hide dynamic** checkbox that removes tags rendering a variable or expression from both the graph and the tree.
+- Update the graph by itself shortly after code changes, and remove the **Refresh** button. Direction and Depth already apply immediately, so Refresh had nothing left to do.
+- Remove the stray "Graph" label beside the tool window title.
+- Stop calling library and alias components dynamic. Members of a package's namespace import (`<SelectPrimitive.ItemText />`), context `Provider`/`Consumer` tags, and anything defined under `node_modules` are now library components. Aliases such as `const SelectGroup = SelectPrimitive.Group` are now project components. Only tags that render a parameter, prop or computed choice are dynamic.
+
 ## 0.1.5
 
 - Open the graph at 100%, centered on the component at the caret, instead of shrinking it to fit the window. Large graphs were unreadably small.

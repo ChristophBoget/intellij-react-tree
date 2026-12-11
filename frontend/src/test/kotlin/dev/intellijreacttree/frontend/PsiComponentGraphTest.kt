@@ -51,6 +51,23 @@ class PsiComponentGraphTest : BasePlatformTestCase() {
     assertEquals(listOf("label", "onClick"), edges.getValue("Btn").propNames)
   }
 
+  /** Library members, project aliases of them, and context providers are not dynamic; only a variable tag is. */
+  fun testOnlyTagsRenderingAVariableAreDynamic() {
+    val edges = graph("Select.tsx", "<CalloutContext.Provider", GraphDirection.DESCENDANTS, 1).edges
+    val actual = edges.associate { it.usageName to (it.status to it.childId?.symbolName) }
+    assertEquals(
+      mapOf(
+        "CalloutContext.Provider" to (ResolutionStatus.EXTERNAL to null), // Provider comes from React
+        "SelectPrimitive.Portal" to (ResolutionStatus.EXTERNAL to null), // import * as … from a package
+        "SelectPrimitive.ItemText" to (ResolutionStatus.EXTERNAL to null),
+        "SelectGroup" to (ResolutionStatus.RESOLVED to "SelectGroup"), // const SelectGroup = SelectPrimitive.Group
+        "IconChevronDown" to (ResolutionStatus.EXTERNAL to null),
+        "Icon" to (ResolutionStatus.DYNAMIC to null), // { icon: Icon } prop
+      ),
+      actual,
+    )
+  }
+
   fun testDescendantsNestToTheRequestedDepth() {
     val depthTwo = listOf(
       "App",

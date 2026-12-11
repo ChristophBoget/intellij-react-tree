@@ -16,22 +16,27 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.JBPopupMenu
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.ui.ColoredTreeCellRenderer
 import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.DoubleClickListener
 import com.intellij.ui.PopupHandler
 import com.intellij.ui.SimpleTextAttributes
+import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTabbedPane
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.treeStructure.Tree
+import com.intellij.util.Alarm
 import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.ui.WrapLayout
 import dev.intellijreacttree.shared.ComponentId
 import dev.intellijreacttree.shared.GraphDirection
+import dev.intellijreacttree.shared.GraphNode
 import dev.intellijreacttree.shared.GraphResultState
 import dev.intellijreacttree.shared.GraphSnapshot
+import dev.intellijreacttree.shared.ResolutionStatus
 import dev.intellijreacttree.shared.SourceLocation
 import java.awt.Component
 import java.awt.BorderLayout
@@ -64,8 +69,16 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
   private val direction = JComboBox(DirectionChoice.entries.toTypedArray())
   private val depth = JSpinner(SpinnerNumberModel(3, 1, 20, 1))
   private val search = JBTextField().apply { emptyText.text = "Filter components" }
+  private val hideDynamic = JBCheckBox("Hide dynamic").apply {
+    toolTipText = "Hide tags that render a variable or expression rather than a known component"
+  }
+  /** Waits for typing to pause before recomputing the graph after a code change. */
+  private val codeChanged = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
   private val tree = Tree(DefaultTreeModel(DefaultMutableTreeNode())).apply { isRootVisible = true; cellRenderer = Renderer() }
   private val canvas = GraphCanvas(::navigate)
+  private val back = JButton("Back").apply { isEnabled = false; addActionListener { goBack() } }
+  /** Components the graph has centered on, oldest first; the last is the one shown now. */
+  private val history = ArrayDeque<GraphNode>()
   private val zoom = JButton("100%").apply { toolTipText = "Actual size (0)"; addActionListener { canvas.actualSize() } }
 
   /** Last rendered result, kept so the filter can re-lay it out without re-running PSI analysis. */
@@ -76,8 +89,7 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
 
   init {
     val controls = JPanel(WrapLayout(FlowLayout.LEFT)).apply {
-      add(JBLabel("Direction:")); add(direction); add(JBLabel("Depth:")); add(depth); add(search)
-      add(JButton("Refresh").apply { addActionListener { refresh(null) } })
+      add(back); add(JBLabel("Direction:")); add(direction); add(JBLabel("Depth:")); add(depth); add(search); add(hideDynamic)
       add(JButton("−").apply { toolTipText = "Zoom out (-)"; addActionListener { canvas.zoomOut() } })
       add(zoom)
       add(JButton("+").apply { toolTipText = "Zoom in (+)"; addActionListener { canvas.zoomIn() } })
@@ -92,6 +104,7 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
     add(controls, BorderLayout.NORTH); add(tabs, BorderLayout.CENTER); add(status, BorderLayout.SOUTH)
     direction.addActionListener { refresh(null) }
     depth.addChangeListener { refresh(null) }
+    hideDynamic.addActionListener { redraw() }
     search.document.addDocumentListener(object : DocumentAdapter() {
       override fun textChanged(e: DocumentEvent) { renderTree(); canvas.highlight(search.text.trim()) }
     })
@@ -116,7 +129,12 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
         if (event.editor.project == project && !atNavigationTarget(event.editor)) refresh(event.editor, onlyIfFocusMoved = true)
       }
     }, this)
-    project.messageBus.connect(this).subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, object : FileEditorManagerListener {
+    val bus = project.messageBus.connect(this)
+    bus.subscribe(PsiModificationTracker.TOPIC, PsiModificationTracker.Listener {
+      codeChanged.cancelAllRequests()
+      codeChanged.addRequest({ if (isShowing) refresh(null) }, CODE_CHANGE_DELAY_MS)
+    })
+    bus.subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, object : FileEditorManagerListener {
       override fun selectionChanged(event: FileEditorManagerEvent) {
         if (!atNavigationTarget(FileEditorManager.getInstance(project).selectedTextEditor)) refresh(null)
       }
@@ -148,6 +166,32 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
   private fun show(snapshot: GraphSnapshot, query: Pair<GraphDirection, Int>) {
     shown = snapshot to query
     shownFocus = snapshot.focus
+    snapshot.nodes.firstOrNull { it.id == snapshot.focus }?.let(::remember)
+    redraw()
+  }
+
+  private fun remember(focus: GraphNode) {
+    if (history.lastOrNull()?.id != focus.id) history.addLast(focus)
+    while (history.size > MAX_HISTORY) history.removeFirst()
+    back.isEnabled = history.size > 1
+    back.toolTipText = history.getOrNull(history.size - 2)?.let { "Back to ${it.displayName}" }
+  }
+
+  /** Opens the previously shown component in the editor; the graph follows the caret there. */
+  private fun goBack() {
+    if (history.size < 2) return
+    history.removeLast()
+    val previous = history.last()
+    val file = VirtualFileManager.getInstance().findFileByUrl(previous.declaration.fileUrl) ?: return
+    navigatedTo = null
+    OpenFileDescriptor(project, file, previous.declaration.startOffset).navigate(true)
+    refresh(null)
+  }
+
+  /** Draws the last result in both tabs, after the Hide dynamic filter. */
+  private fun redraw() {
+    val (all, query) = shown ?: return
+    val snapshot = visible(all)
     canvas.emptyText = if (snapshot.focus == null) "Place the caret inside a React component." else "Nothing to draw."
     canvas.show(snapshot, query.first, query.second)
     canvas.highlight(search.text.trim())
@@ -155,8 +199,12 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
     showStatus(statusText(snapshot))
   }
 
+  private fun visible(snapshot: GraphSnapshot) =
+    if (hideDynamic.isSelected) snapshot.copy(edges = snapshot.edges.filter { it.status != ResolutionStatus.DYNAMIC }) else snapshot
+
   private fun renderTree() {
-    val (snapshot, query) = shown ?: return
+    val (all, query) = shown ?: return
+    val snapshot = visible(all)
     val outline = graphOutline(snapshot, query.first, query.second)?.let { filtered(it, search.text.trim()) ?: it.copy(children = emptyList()) }
     val root = outline?.let(::toTreeNode) ?: DefaultMutableTreeNode("No React component at the caret")
     tree.model = DefaultTreeModel(root)
@@ -199,6 +247,11 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
   }
 
   override fun dispose() = Unit
+
+  private companion object {
+    const val CODE_CHANGE_DELAY_MS = 500
+    const val MAX_HISTORY = 50
+  }
 
   private class Renderer : ColoredTreeCellRenderer() {
     override fun customizeCellRenderer(tree: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
