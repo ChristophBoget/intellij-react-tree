@@ -6,7 +6,7 @@ This first release provides the plugin skeleton, versioned graph protocol, bound
 
 ## Compatibility
 
-- WebStorm 2026.3 and IntelliJ IDEA Ultimate 2026.3 (compatible 263 builds), with JavaScript support enabled.
+- WebStorm and IntelliJ IDEA Ultimate 2026.2 (build 262) or newer, with JavaScript support enabled. There is no upper build limit; CI checks the plugin weekly against current JetBrains releases.
 - IntelliJ IDEA Ultimate only, with the JavaScript plugin enabled.
 - JDK 21+ to build. The Gradle Wrapper downloads Gradle automatically; bytecode targets the IDE's JDK 21 baseline.
 - IntelliJ Community is not supported.
@@ -23,6 +23,8 @@ PLATFORM_PATH="/path/to/IntelliJ IDEA Ultimate"
 PLATFORM_PATH="/path/to/IntelliJ IDEA Ultimate" ./scripts/package-local.sh
 PLATFORM_PATH="/path/to/IntelliJ IDEA Ultimate" ./scripts/verify-local-archive.sh
 ```
+
+On macOS, the installation directory is the app bundle's `Contents` folder, for example `/Applications/WebStorm.app/Contents`. Build against the oldest IDE you support. To check the archive against installed IDEs with the JetBrains Plugin Verifier, add `-PverifyIdePaths=/path/to/IDE1:/path/to/IDE2` and run `:frontend:verifyPlugin`. Without that property, `:frontend:verifyPlugin` downloads and checks current JetBrains releases instead.
 
 `platformPath` is intentionally supplied only on the machine that has the local JetBrains Client/IDE. If it is omitted, Gradle resolves the configured WebStorm platform and may download a large IDE archive.
 

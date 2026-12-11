@@ -8,4 +8,4 @@
 
 ZIP/JAR installation does not synchronize between remote backend and local client. Repeat both installations for upgrades and removals. Server administrators should choose their own approved copy path and permissions; this project deliberately does not prescribe a privileged filesystem location.
 
-If the tool window is absent, confirm the JavaScript plugin is enabled, the product is a supported 253 build, and the archive checksum matches on both sides. If analysis says indexing, wait for smart mode and refresh.
+If the tool window is absent, confirm the JavaScript plugin is enabled, the backend IDE is build 262 (2026.2) or newer, and the archive checksum matches on both sides. If analysis says indexing, wait for smart mode and refresh.

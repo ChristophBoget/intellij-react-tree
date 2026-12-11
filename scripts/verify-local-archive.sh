@@ -8,8 +8,9 @@ if [[ -n "${PLATFORM_PATH:-}" ]]; then gradle_args+=("-PplatformPath=$PLATFORM_P
 archive="$(find frontend/build/distributions -maxdepth 1 -type f -name '*.zip' -print -quit)"
 test -n "$archive"
 test -s "$archive"
-unzip -l "$archive" | grep -Eq '/lib/.*\.jar$'
-if unzip -l "$archive" | grep -E '/(test|build)/' >/dev/null; then
+entries="$(unzip -Z1 "$archive")"
+grep -Eq '/lib/.*\.jar$' <<<"$entries"
+if grep -E '/(test|build)/' <<<"$entries" >/dev/null; then
   echo 'Archive contains development assets' >&2; exit 1
 fi
 sha256sum "$archive"

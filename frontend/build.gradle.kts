@@ -7,7 +7,11 @@ val localPlatformPath = providers.gradleProperty("platformPath")
 
 kotlin {
   jvmToolchain(21)
-  compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21) }
+  compilerOptions {
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+    // Don't generate forwarding methods for platform interface defaults; they pin us to deprecated/experimental APIs.
+    jvmDefault.set(org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode.NO_COMPATIBILITY)
+  }
 }
 
 tasks.withType<JavaCompile>().configureEach { options.release.set(21) }
@@ -15,6 +19,11 @@ tasks.withType<JavaCompile>().configureEach { options.release.set(21) }
 repositories {
   mavenCentral()
   intellijPlatform { defaultRepositories() }
+}
+
+// The IDE provides the Kotlin standard library at runtime; do not ship a second copy in the plugin ZIP.
+configurations.named("runtimeClasspath") {
+  exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
 }
 
 dependencies {
@@ -41,7 +50,19 @@ intellijPlatform {
     version = providers.gradleProperty("pluginVersion")
     ideaVersion {
       sinceBuild = providers.gradleProperty("platformSinceBuild")
-      untilBuild = providers.gradleProperty("platformUntilBuild")
+      // No upper bound: newer IDEs load the plugin; the verifier and CI catch real API breaks.
+      untilBuild = provider { null }
+    }
+  }
+  pluginVerification {
+    ides {
+      // -PverifyIdePaths=/path/to/IDE1:/path/to/IDE2 checks against installed IDEs;
+      // otherwise the verifier checks current JetBrains releases in the supported range.
+      val localIdes = providers.gradleProperty("verifyIdePaths").orNull
+        ?.split(File.pathSeparator)
+        ?.filter { it.isNotBlank() }
+        .orEmpty()
+      if (localIdes.isEmpty()) recommended() else localIdes.forEach { local(it) }
     }
   }
 }
@@ -51,7 +72,6 @@ val pluginArchive = layout.buildDirectory.file(
 )
 
 tasks {
-  patchPluginXml { sinceBuild = providers.gradleProperty("platformSinceBuild"); untilBuild = providers.gradleProperty("platformUntilBuild") }
   register<VerifyPluginArchive>("verifyLocalArchive") {
     dependsOn(buildPlugin)
     archive.set(pluginArchive)
