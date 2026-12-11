@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5
+
+- Open the graph at 100%, centered on the component at the caret, instead of shrinking it to fit the window. Large graphs were unreadably small.
+- Add zoom buttons (**−**, **+**, and a percentage that resets to 100%) beside **Fit**. Zoom also works with a trackpad pinch, Ctrl/Cmd + scroll, and the **+**, **-** and **0** keys.
+- Keep the chosen zoom when the graph changes.
+- Wrap the controls row in narrow tool windows.
+- Fix `scripts/package-local.sh` and `scripts/verify-local-archive.sh` failing on macOS's built-in Bash when `PLATFORM_PATH` is not set.
+
 ## 0.1.4
 
 - Add a **Graph** tab (now the default) that draws the component at the caret and its relationships as boxes and arrows, with native rendering that works in Remote Development. The nested tree moves to a **Tree** tab.

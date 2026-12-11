@@ -1,8 +1,8 @@
 package dev.intellijreacttree.frontend
 
-import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.JBColor
+import com.intellij.ui.components.Magnificator
 import com.intellij.util.ui.JBUI
 import dev.intellijreacttree.shared.GraphDirection
 import dev.intellijreacttree.shared.GraphSnapshot
@@ -39,20 +39,26 @@ import javax.swing.ToolTipManager
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
  * Paints a [GraphLayout] as boxes and arrows. Click a box to open its declaration, an arrow or its label to open the
- * usage. Ctrl/Cmd + wheel zooms, dragging pans, arrow keys move the selection and Enter opens it.
+ * usage. Pinch or Ctrl/Cmd + wheel zooms, + / - / 0 zoom from the keyboard, dragging pans, arrow keys move the
+ * selection and Enter opens it. The zoom is kept when the graph changes.
  */
 class GraphCanvas(private val navigate: (SourceLocation) -> Unit) : JComponent(), Scrollable {
   private var layout: GraphLayout? = null
   private var scale = 1.0
-  private var fitPending = false
+  private var centerPending = false
   private var filter = ""
   private var selected: LayoutNode? = null
   private var hovered: Any? = null
   private var panFrom: Point? = null
+  /** Hears every zoom change, as a whole percentage. */
+  var onZoom: (Int) -> Unit = {}
+  val zoomPercent: Int get() = (scale * 100).roundToInt()
   var emptyText = "Place the caret inside a React component."
     set(value) { field = value; repaint() }
 
@@ -71,26 +77,30 @@ class GraphCanvas(private val navigate: (SourceLocation) -> Unit) : JComponent()
       override fun mouseWheelMoved(e: MouseWheelEvent) = wheel(e)
     }
     addMouseListener(mouse); addMouseMotionListener(mouse); addMouseWheelListener(mouse)
-    addComponentListener(object : ComponentAdapter() { override fun componentResized(e: ComponentEvent) { if (fitPending) fit() } })
-    val menu = if (SystemInfo.isMac) InputEvent.META_DOWN_MASK else InputEvent.CTRL_DOWN_MASK
+    addComponentListener(object : ComponentAdapter() { override fun componentResized(e: ComponentEvent) { if (centerPending) centerOnSelection() } })
+    putClientProperty(Magnificator.CLIENT_PROPERTY_KEY, Magnificator { factor, at -> setScale(scale * factor, at) })
     bind(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, 0), "left") { moveSelection(-1, 0) }
     bind(KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, 0), "right") { moveSelection(1, 0) }
     bind(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), "up") { moveSelection(0, -1) }
     bind(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), "down") { moveSelection(0, 1) }
     bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "open") { selected?.target?.let(navigate) }
-    bind(KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, menu), "zoomIn") { zoom(ZOOM_STEP, null) }
-    bind(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, menu), "zoomOut") { zoom(1 / ZOOM_STEP, null) }
-    bind(KeyStroke.getKeyStroke(KeyEvent.VK_0, menu), "fit") { fit() }
+    for (key in listOf(KeyEvent.VK_EQUALS, KeyEvent.VK_PLUS, KeyEvent.VK_ADD)) bind(KeyStroke.getKeyStroke(key, 0), "zoomIn$key") { zoomIn() }
+    bind(KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, InputEvent.SHIFT_DOWN_MASK), "zoomInShift") { zoomIn() }
+    for (key in listOf(KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT)) bind(KeyStroke.getKeyStroke(key, 0), "zoomOut$key") { zoomOut() }
+    bind(KeyStroke.getKeyStroke(KeyEvent.VK_0, 0), "actualSize") { actualSize() }
   }
 
-  /** Lays [snapshot] out in this component's font and fits it to the view. */
+  /** Lays [snapshot] out in this component's font, at the current zoom, centered on the focused component. */
   fun show(snapshot: GraphSnapshot, direction: GraphDirection, depth: Int) {
     val metrics = getFontMetrics(font)
     val bold = getFontMetrics(font.deriveFont(Font.BOLD))
     layout = layoutGraph(snapshot, direction, depth, metrics.height) { text, isBold -> (if (isBold) bold else metrics).stringWidth(text) }
     selected = layout?.nodes?.firstOrNull { it.kind == LayoutNode.Kind.FOCUS }
     hovered = null
-    fit()
+    revalidate()
+    parent?.validate()
+    centerOnSelection()
+    repaint()
   }
 
   /** Dims boxes whose name does not contain [text]; empty shows everything normally. */
@@ -99,35 +109,61 @@ class GraphCanvas(private val navigate: (SourceLocation) -> Unit) : JComponent()
     repaint()
   }
 
-  /** Scales the graph to fit the visible area, never above 100%. */
+  /** Scales the whole graph into the visible area, never above 100%. */
   fun fit() {
-    val graph = layout
-    val view = (parent as? JViewport)?.extentSize
-    fitPending = view == null || view.width <= 0 || view.height <= 0
-    scale = if (graph == null || graph.width == 0 || fitPending) 1.0
-    else minOf(1.0, view!!.width.toDouble() / graph.width, view.height.toDouble() / graph.height).coerceAtLeast(MIN_SCALE)
-    revalidate()
-    repaint()
+    val graph = layout ?: return
+    val view = (parent as? JViewport)?.extentSize ?: return
+    if (graph.width == 0 || graph.height == 0 || view.width <= 0 || view.height <= 0) return
+    setScale(minOf(1.0, view.width.toDouble() / graph.width, view.height.toDouble() / graph.height), null)
   }
 
-  private fun zoom(factor: Double, anchor: Point?) {
+  fun zoomIn() { setScale(scale * ZOOM_STEP, null) }
+  fun zoomOut() { setScale(scale / ZOOM_STEP, null) }
+  fun actualSize() { setScale(1.0, null) }
+
+  /**
+   * Sets the zoom so the graph point under [anchor] (this component's coordinates; the middle of the visible area by
+   * default) stays where it is on screen, and returns where that point now is in this component.
+   */
+  private fun setScale(value: Double, anchor: Point?): Point {
     val viewport = parent as? JViewport
     val at = anchor ?: viewport?.viewRect?.let { Point(it.centerX.toInt(), it.centerY.toInt()) } ?: Point(0, 0)
     val before = toLayout(at)
-    scale = (scale * factor).coerceIn(MIN_SCALE, MAX_SCALE)
+    scale = value.coerceIn(MIN_SCALE, MAX_SCALE)
     revalidate()
     if (viewport != null) {
-      setSize(preferredSize)
-      val after = toView(before)
+      val extent = viewport.extentSize
+      setSize(maxOf(preferredSize.width, extent.width), maxOf(preferredSize.height, extent.height))
+    }
+    val after = toView(before)
+    if (viewport != null) {
       val position = viewport.viewPosition
-      viewport.viewPosition = Point((position.x + after.x - at.x).coerceAtLeast(0), (position.y + after.y - at.y).coerceAtLeast(0))
+      scrollTo(viewport, position.x + after.x - at.x, position.y + after.y - at.y)
     }
     repaint()
+    onZoom(zoomPercent)
+    return after
   }
 
   private fun wheel(e: MouseWheelEvent) {
-    if (e.isControlDown || e.isMetaDown) zoom(if (e.preciseWheelRotation < 0) ZOOM_STEP else 1 / ZOOM_STEP, e.point)
+    if (e.isControlDown || e.isMetaDown) { setScale(scale * ZOOM_STEP.pow(-e.preciseWheelRotation), e.point); e.consume() }
     else parent?.let { it.dispatchEvent(SwingUtilities.convertMouseEvent(this, e, it)) }
+  }
+
+  /** Scrolls so the selected box sits in the middle of the view, near the top; retried once the view has a size. */
+  private fun centerOnSelection() {
+    val viewport = parent as? JViewport
+    val node = selected
+    centerPending = viewport == null || viewport.extentSize.width <= 0 || viewport.extentSize.height <= 0
+    if (viewport == null || node == null || centerPending) return
+    val center = toView(Point(node.x + node.width / 2, node.y + node.height / 2))
+    val extent = viewport.extentSize
+    scrollTo(viewport, center.x - extent.width / 2, center.y - extent.height / 3)
+  }
+
+  private fun scrollTo(viewport: JViewport, x: Int, y: Int) {
+    val extent = viewport.extentSize
+    viewport.viewPosition = Point(x.coerceIn(0, maxOf(0, width - extent.width)), y.coerceIn(0, maxOf(0, height - extent.height)))
   }
 
   private fun pan(e: MouseEvent) {
@@ -135,8 +171,7 @@ class GraphCanvas(private val navigate: (SourceLocation) -> Unit) : JComponent()
     val viewport = parent as? JViewport ?: return
     val to = e.locationOnScreen
     val position = viewport.viewPosition
-    val max = Point(width - viewport.extentSize.width, height - viewport.extentSize.height)
-    viewport.viewPosition = Point((position.x - (to.x - from.x)).coerceIn(0, maxOf(0, max.x)), (position.y - (to.y - from.y)).coerceIn(0, maxOf(0, max.y)))
+    scrollTo(viewport, position.x - (to.x - from.x), position.y - (to.y - from.y))
     panFrom = to
   }
 

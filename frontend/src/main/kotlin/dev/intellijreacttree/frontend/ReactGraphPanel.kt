@@ -27,6 +27,7 @@ import com.intellij.ui.components.JBTabbedPane
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.concurrency.AppExecutorUtil
+import com.intellij.util.ui.WrapLayout
 import dev.intellijreacttree.shared.ComponentId
 import dev.intellijreacttree.shared.GraphDirection
 import dev.intellijreacttree.shared.GraphResultState
@@ -34,6 +35,7 @@ import dev.intellijreacttree.shared.GraphSnapshot
 import dev.intellijreacttree.shared.SourceLocation
 import java.awt.Component
 import java.awt.BorderLayout
+import java.awt.FlowLayout
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
@@ -64,6 +66,7 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
   private val search = JBTextField().apply { emptyText.text = "Filter components" }
   private val tree = Tree(DefaultTreeModel(DefaultMutableTreeNode())).apply { isRootVisible = true; cellRenderer = Renderer() }
   private val canvas = GraphCanvas(::navigate)
+  private val zoom = JButton("100%").apply { toolTipText = "Actual size (0)"; addActionListener { canvas.actualSize() } }
 
   /** Last rendered result, kept so the filter can re-lay it out without re-running PSI analysis. */
   private var shown: Pair<GraphSnapshot, Pair<GraphDirection, Int>>? = null
@@ -72,16 +75,20 @@ class ReactGraphPanel(private val project: Project) : JPanel(BorderLayout()), Di
   private var navigatedTo: SourceLocation? = null
 
   init {
-    val controls = JPanel().apply {
+    val controls = JPanel(WrapLayout(FlowLayout.LEFT)).apply {
       add(JBLabel("Direction:")); add(direction); add(JBLabel("Depth:")); add(depth); add(search)
       add(JButton("Refresh").apply { addActionListener { refresh(null) } })
-      add(JButton("Fit").apply { toolTipText = "Fit the graph to the view"; addActionListener { canvas.fit() } })
+      add(JButton("−").apply { toolTipText = "Zoom out (-)"; addActionListener { canvas.zoomOut() } })
+      add(zoom)
+      add(JButton("+").apply { toolTipText = "Zoom in (+)"; addActionListener { canvas.zoomIn() } })
+      add(JButton("Fit").apply { toolTipText = "Shrink the graph to fit the view"; addActionListener { canvas.fit() } })
     }
     val tabs = JBTabbedPane().apply {
       addTab("Graph", JBScrollPane(canvas))
       addTab("Tree", JBScrollPane(tree))
       selectedIndex = 0
     }
+    canvas.onZoom = { zoom.text = "$it%" }
     add(controls, BorderLayout.NORTH); add(tabs, BorderLayout.CENTER); add(status, BorderLayout.SOUTH)
     direction.addActionListener { refresh(null) }
     depth.addChangeListener { refresh(null) }
