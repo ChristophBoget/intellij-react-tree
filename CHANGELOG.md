@@ -9,6 +9,8 @@
 - Build with Kotlin 2.4.21, required to compile against 2026.x platform jars.
 - Stop bundling the Kotlin standard library; the IDE provides it.
 - Fix `verify-local-archive.sh` rejecting every archive.
+- Fix `install-remote-plugin.sh` rejecting valid archives, and installing into a `plugins` subfolder the IDE ignores on Linux.
+- Remote development docs: install on the backend only; correct the Linux plugins directory.
 
 ## 0.1.1
 
